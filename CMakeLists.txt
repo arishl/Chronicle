@@ -18,6 +18,7 @@ set(CHRONICLE_HEADERS
     include/AsyncLogger/LogLevel.hpp
     include/AsyncLogger/LogMessage.hpp
     include/RingBuffer/RingBuffer.hpp
+    include/RingBuffer/SpscRingBuffer.hpp
 )
 
 # Create static library

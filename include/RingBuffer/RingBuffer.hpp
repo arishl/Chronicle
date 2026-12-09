@@ -7,7 +7,8 @@
 
 #include <atomic>
 #include <cstddef>
-#include <thread>
+#include <stdexcept>
+#include <utility>
 
 template<typename DataType>
 class RingBuffer {
@@ -27,9 +28,9 @@ private:
     static constexpr size_t CACHE_LINE {alignof(std::max_align_t)};
     size_t mCapacity;
     size_t mMaxIndex;
-    alignas(CACHE_LINE) std::atomic<size_t> mRead;
-    alignas(CACHE_LINE) std::atomic<size_t> mWrite;
-    alignas(CACHE_LINE) std::atomic<size_t> mReservedWrite;
+    alignas(CACHE_LINE) std::atomic<size_t> mRead{0};
+    alignas(CACHE_LINE) std::atomic<size_t> mWrite{0};
+    alignas(CACHE_LINE) std::atomic<size_t> mReservedWrite{0};
     DataType* mBuffer;
     template<typename U>
     bool push_impl(U&& aData) noexcept;
@@ -38,7 +39,11 @@ private:
 template<typename DataType>
 RingBuffer<DataType>::RingBuffer(const size_t aCapacity)
     : mCapacity{aCapacity}, mMaxIndex {aCapacity-1} {
-    mBuffer = new (std::align_val_t{CACHE_LINE}) DataType[mCapacity];
+    if (aCapacity == 0 || (aCapacity & (aCapacity - 1)) != 0) {
+        throw std::invalid_argument("RingBuffer capacity must be a nonzero power of two");
+    }
+    // Ordinary array new honors DataType's alignment and matches delete[].
+    mBuffer = new DataType[mCapacity];
 }
 
 template<typename DataType>
@@ -54,7 +59,8 @@ bool RingBuffer<DataType>::pop(DataType& aData) noexcept {
         return false;
     }
     aData = mBuffer[cRead & mMaxIndex];
-    mRead.store(cRead+1, std::memory_order_relaxed);
+    // Publish completion of the read before a producer reuses this slot.
+    mRead.store(cRead+1, std::memory_order_release);
     return true;
 }
 
@@ -71,12 +77,22 @@ bool RingBuffer<DataType>::push(DataType&& data) noexcept {
 template <typename DataType>
 template <typename U>
 bool RingBuffer<DataType>::push_impl(U&& aData) noexcept{
-    const auto cWrite {mReservedWrite.fetch_add(1, std::memory_order_relaxed)};
-    if (cWrite - mRead.load(std::memory_order_acquire) >= mCapacity) {
-        mReservedWrite.fetch_sub(1, std::memory_order_relaxed);
-        return false;
+    auto cWrite = mReservedWrite.load(std::memory_order_relaxed);
+    for (;;) {
+        if (cWrite - mRead.load(std::memory_order_acquire) >= mCapacity) {
+            return false;
+        }
+        // Claim only if there is space. Never roll back a shared ticket:
+        // another producer may already have reserved the following position.
+        if (mReservedWrite.compare_exchange_weak(
+            cWrite, cWrite + 1,
+            std::memory_order_relaxed, std::memory_order_relaxed)) {
+            break;
+        }
     }
     mBuffer[cWrite & mMaxIndex] = std::forward<U>(aData);
+    // Publish in reservation order. A delayed earlier producer blocks this
+    // loop, so the algorithm is mutex-free, not formally lock-free.
     auto cExpected {cWrite};
     while (!mWrite.compare_exchange_weak(
         cExpected,
@@ -84,7 +100,6 @@ bool RingBuffer<DataType>::push_impl(U&& aData) noexcept{
         std::memory_order_release,
         std::memory_order_relaxed)) {
         cExpected = cWrite;
-        std::atomic_signal_fence(std::memory_order_acq_rel);
     }
     return true;
 }

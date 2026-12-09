@@ -4,6 +4,7 @@
 
 #include "AsyncBenchmarker.hpp"
 #include <thread>
+#include <fstream>
 #include <iostream>
 #include "../include/AsyncLogger/AsyncLogger.hpp"
 #include "../include/AsyncLogger/LogLevel.hpp"
@@ -14,15 +15,16 @@ bool AsyncBenchmarker::benchmark_async() {
     const LogLevel SQLITE{35, "[SQLITE]"};
     const auto start_async { std::chrono::high_resolution_clock::now()};
     std::thread t1{[&] {
+        auto cProducer = logger.register_producer();
         for (int i = 0; i < 50; ++i) {
             LogMessage msg(AUDIT, "Async log message", i);
             LogMessage msg1(LogLevel::TRACE, "Async log message", i);
             LogMessage msg2(SQLITE, "Async log message", i);
             for (int u = 0; u < 30000; u++) {
-                logger.log(msg1);
-                logger.log(msg);
-                logger.log(msg2);
-                logger.log(LogLevel::DEBUG, "FUCKED", i);
+                cProducer.log(msg1);
+                cProducer.log(msg);
+                cProducer.log(msg2);
+                cProducer.log(LogLevel::DEBUG, "FUCKED", i);
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
