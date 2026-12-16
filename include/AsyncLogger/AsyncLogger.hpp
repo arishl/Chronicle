@@ -13,27 +13,22 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#include "../RingBuffer/SpscRingBuffer.hpp"
+#include "../RingBuffer/RingBuffer.hpp"
 #include "LogLevel.hpp"
 #include "LogMessage.hpp"
 
 class AsyncLogger {
     struct Control {
         std::atomic<bool> mRunning{true};
-    };
-    struct ProducerQueue {
-        SpscRingBuffer<LogMessage> mBuffer{1024};
-        ProducerQueue* mNext = nullptr; // Immutable after publication.
+        RingBuffer<LogMessage> mBuffer{1024};
     };
     static_assert(std::atomic<bool>::is_always_lock_free);
-    static_assert(std::atomic<ProducerQueue*>::is_always_lock_free);
 
 public:
     using ThreadID = uint32_t;
     using FileName = std::string;
 
-    // Move-only. Use each handle from just one producer at a time. The logger
-    // retains its queue until destruction, even if this handle is destroyed.
+    // Move-only. Use each handle from just one producer at a time.
     class Producer {
     public:
         Producer(const Producer&) = delete;
@@ -44,17 +39,17 @@ public:
         bool log(LogLevel aLevel, const char* aMessage, ThreadID aThreadID);
     private:
         friend class AsyncLogger;
-        Producer(std::shared_ptr<Control> aControl, std::shared_ptr<ProducerQueue> aQueue)
-            : mControl{std::move(aControl)}, mQueue{std::move(aQueue)} {}
+        explicit Producer(std::shared_ptr<Control> control)
+            : mControl{std::move(control)} {}
         std::shared_ptr<Control> mControl;
-        std::shared_ptr<ProducerQueue> mQueue;
+        RingBuffer<LogMessage>::Scratch mScratch;
     };
 
     explicit AsyncLogger(const FileName& aFilename);
     ~AsyncLogger();
-    // Registration allocates and takes a mutex. Register before the hot path.
+    // Registration allocates a private scratch message. Register before the hot path.
     [[nodiscard]] Producer register_producer();
-    // Compatibility API: first use per thread/logger registers automatically.
+    // Compatibility API: first use per thread allocates a scratch message.
     bool log(const LogMessage& aLogMessage);
     bool log(LogLevel aLevel, const char* aMessage, ThreadID aThreadID);
     // Producers must be quiescent before stop(). Drains accepted messages.
@@ -62,9 +57,6 @@ public:
 
 private:
     std::shared_ptr<Control> mControl = std::make_shared<Control>();
-    std::vector<std::shared_ptr<ProducerQueue>> mQueues;
-    std::atomic<ProducerQueue*> mHead{nullptr};
-    std::mutex mRegistrationMutex;
     std::mutex mStopMutex;
     int mFD;
     std::thread mWorker;
