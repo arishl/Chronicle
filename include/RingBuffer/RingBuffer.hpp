@@ -2,21 +2,19 @@
 
 #include <atomic>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
 
-// Multiple producers, one consumer.
 template<class T>
 class RingBuffer {
     using Ticket = std::uint64_t;
     static constexpr Ticket empty(Ticket t) { return 2 * t; }
     static constexpr Ticket ready(Ticket t) { return 2 * t + 1; }
 
-    // The stamp and payload address change together in one CAS. A stale
-    // producer may compare an old address, but must never dereference it.
     struct alignas(16) Slot {
         Ticket stamp;
         std::uintptr_t address;
@@ -36,7 +34,6 @@ class RingBuffer {
     };
 
 public:
-    // Each producer owns one spare payload. Allocate it before the hot path.
     class Scratch {
         friend class RingBuffer;
         std::unique_ptr<T> value = std::make_unique<T>();
@@ -53,31 +50,25 @@ public:
         }
     }
 
-    // Use an lvalue for retries. An rvalue can be moved from even on failure.
-    // Convenience overloads allocate one spare on first use per thread.
     bool push(const T& value) { return push(localScratch(), value); }
     bool push(T&& value) { return push(localScratch(), std::move(value)); }
 
     template<class U>
     bool push(Scratch& scratch, U&& value) noexcept(std::is_nothrow_assignable_v<T&, U&&>) {
-        if (!scratch.value) return false; // moved-from producer
-
-        // Prepare privately, once. No writer can block the FIFO while copying.
+        if (!scratch.value) return false;
         *scratch.value = std::forward<U>(value);
         for (;;) {
             const Ticket tail = mTail.load(std::memory_order_relaxed);
             auto& slot = slotAt(tail);
             auto current = slot.load(std::memory_order_acquire);
 
-            if (current.stamp == ready(tail - mCapacity)) return false; // full
+            if (current.stamp == ready(tail - mCapacity)) return false;
             if (current.stamp == ready(tail)) {
-                advanceTail(tail); // Help a writer paused after publication.
+                advanceTail(tail);
                 continue;
             }
-            if (current.stamp != empty(tail)) continue; // stale tail
+            if (current.stamp != empty(tail)) continue;
 
-            // A successful CAS publishes the message and gives us the
-            // empty payload. On failure we retain our private message.
             const auto address = reinterpret_cast<std::uintptr_t>(scratch.value.release());
             const Slot message{ready(tail), address};
             if (!slot.compare_exchange_strong(current, message, std::memory_order_acq_rel)) {
@@ -96,14 +87,13 @@ public:
         const auto message = slot.load(std::memory_order_acquire);
         if (message.stamp != ready(head)) return false;
 
-        advanceTail(head); // Finish publication before recycling this slot.
+        advanceTail(head);
         out = *static_cast<const T*>(message.payload());
         slot.store({empty(head + mCapacity), message.address}, std::memory_order_release);
         mHead.store(head + 1, std::memory_order_release);
         return true;
     }
 
-    // Snapshot only. A concurrent push or pop may immediately change it.
     [[nodiscard]] bool is_empty() const noexcept {
         for (;;) {
             const Ticket head = mHead.load(std::memory_order_acquire);
@@ -111,7 +101,6 @@ public:
             if (stamp == empty(head)) return true;
             if (stamp == ready(head)) return false;
 
-            // The consumer recycled this slot before updating mHead.
             const auto next = slotAt(head + 1).load(std::memory_order_acquire);
             if (mHead.load(std::memory_order_acquire) == head)
                 return next.stamp == empty(head + 1);
@@ -125,12 +114,10 @@ private:
     }
 
     std::atomic<Slot>& slotAt(Ticket ticket) const noexcept {
-        // Power-of-two capacity makes masking equivalent to modulo.
         return mCells[ticket & (mCapacity - 1)].slot;
     }
 
     void advanceTail(Ticket ticket) noexcept {
-        // If another thread already advanced it, there is nothing left to do.
         mTail.compare_exchange_strong(ticket, ticket + 1, std::memory_order_relaxed);
     }
 

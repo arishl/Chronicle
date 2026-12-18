@@ -1,6 +1,4 @@
-//
-// Created by Aris Lemmenes on 11/12/25.
-//
+#include "AsyncLogger/AsyncLogger.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -11,9 +9,6 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/uio.h>
-
-#include "../../include/AsyncLogger/AsyncLogger.hpp"
-
 
 AsyncLogger::AsyncLogger(const FileName& aFilename) {
     mFD = open(aFilename.c_str(),
@@ -33,9 +28,7 @@ AsyncLogger::AsyncLogger(const FileName& aFilename) {
 
 AsyncLogger::~AsyncLogger() {
     stop();
-    if (mFD >= 0) {
-        close(mFD);
-    }
+    close(mFD);
 }
 
 bool AsyncLogger::Producer::log(const LogMessage& aLogMessage) noexcept {
@@ -84,11 +77,7 @@ size_t AsyncLogger::format_timestamp(char* aOut, uint64_t aTimestampMS) {
 
         auto t = static_cast<time_t>(seconds);
         std::tm tm{};
-#if defined(_WIN32)
-        localtime_s(&tm, &t);
-#else
         localtime_r(&t, &tm);
-#endif
 
         char* p = cCachedTime.formatted;
         p += write_int(p, tm.tm_year + 1900, 4);
@@ -130,7 +119,7 @@ void AsyncLogger::flush_batch(std::vector<Line>& aLocalBuffer) const {
             continue;
         }
         if (cWritten <= 0) {
-            break; // Disk errors are not currently reported through the API.
+            break;
         }
         auto cRemaining = static_cast<size_t>(cWritten);
         while (cFirst < cIOVec.size() && cRemaining >= cIOVec[cFirst].iov_len) {
@@ -152,7 +141,6 @@ void AsyncLogger::worker_loop() {
     cLocalBuffer.reserve(MAX_BATCH_LINES);
     size_t cBatchBytes = 0;
     for (;;) {
-        // Observe shutdown before checking empty to drain the final batch.
         const bool cRunning = mControl->mRunning.load(std::memory_order_acquire);
         LogMessage cMsg{};
         if (mControl->mBuffer.pop(cMsg)) {
@@ -164,7 +152,7 @@ void AsyncLogger::worker_loop() {
                 cLine.mData, sizeof(cLine.mData), "%.*s %s [T%u] %s\n",
                 static_cast<int>(cTSLen), cTS, cLevelStr,
                 cMsg.mThreadID, cMsg.mMessage);
-            cLine.mLen = cLen < 0 ? 0 : static_cast<Line::Length>(
+            cLine.mLen = cLen < 0 ? 0 : static_cast<uint32_t>(
                 std::min(static_cast<size_t>(cLen), sizeof(cLine.mData) - 1));
             cBatchBytes += cLine.mLen;
             if (cBatchBytes >= MAX_BATCH_BYTES || cLocalBuffer.size() >= MAX_BATCH_LINES) {
@@ -172,7 +160,6 @@ void AsyncLogger::worker_loop() {
                 cBatchBytes = 0;
             }
         } else {
-            // Flush low-volume traffic too, rather than waiting for a full batch.
             flush_batch(cLocalBuffer);
             cBatchBytes = 0;
             if (!cRunning) {

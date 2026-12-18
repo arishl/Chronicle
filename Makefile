@@ -41,7 +41,6 @@ install: all
 	install -m 644 include/AsyncLogger/*.hpp "$(DESTDIR)$(PREFIX)/include/AsyncLogger/"
 	install -m 644 include/RingBuffer/*.hpp "$(DESTDIR)$(PREFIX)/include/RingBuffer/"
 
-# Remove only files produced by this Makefile, not other build artifacts.
 clean:
 	rm -f $(OBJECTS) $(DEPS) "$(LIBRARY)" "$(DEMO)"
 

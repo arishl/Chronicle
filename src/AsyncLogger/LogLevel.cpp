@@ -1,11 +1,7 @@
-//
-// Created by Aris Lemmenes on 11/14/25.
-//
-
+#include "AsyncLogger/LogLevel.hpp"
+#include <array>
+#include <random>
 #include <unordered_map>
-#include <string>
-
-#include "../../include/AsyncLogger/LogLevel.hpp"
 
 struct LevelInfo {
     std::string mName;
@@ -13,12 +9,22 @@ struct LevelInfo {
 };
 
 static std::unordered_map<LogLevel::LevelID, LevelInfo> sRegistry = {
-    {0, {"[TRACE]", "\033[37m"}}, // white
-    {1, {"[DEBUG]", "\033[36m"}}, // cyan
-    {2, {"[INFO]", "\033[32m"}}, // green
-    {3, {"[WARN]", "\033[33m"}}, // yellow
-    {4, {"[ERROR]", "\033[31m"}}, // red
+    {0, {"[TRACE]", "\033[37m"}},
+    {1, {"[DEBUG]", "\033[36m"}},
+    {2, {"[INFO]", "\033[32m"}},
+    {3, {"[WARN]", "\033[33m"}},
+    {4, {"[ERROR]", "\033[31m"}}
 };
+
+const char* random_color() {
+    static constexpr std::array<const char*, 6> cColors = {
+        "\033[35m", "\033[36m", "\033[37m",
+        "\033[91m", "\033[92m", "\033[94m"
+    };
+    static std::mt19937 cGenerator{std::random_device{}()};
+    std::uniform_int_distribution<size_t> cDistribution{0, cColors.size() - 1};
+    return cColors[cDistribution(cGenerator)];
+}
 
 LogLevel::LogLevel(const LevelType aValue, const LevelName& aName)
     : mValue(aValue) {
@@ -26,21 +32,22 @@ LogLevel::LogLevel(const LevelType aValue, const LevelName& aName)
 }
 
 void LogLevel::register_level(const LevelType aValue, const LevelName& aName) {
-    sRegistry[aValue] = {aName};
+    if (const auto it = sRegistry.find(aValue); it != sRegistry.end())
+        it->second.mName = aName;
+    else
+        sRegistry[aValue] = {aName, random_color()};
 }
 
 const char* LogLevel::to_string(const LogLevel aValue) {
-    static auto sUnknown { "[UNDEFINED]" };
     if (const auto it = sRegistry.find(aValue.mValue); it != sRegistry.end())
         return it->second.mName.c_str();
-    return sUnknown;
+    return "[UNDEFINED]";
 }
 
 const char* LogLevel::color_of(const LogLevel aValue) {
-    static auto sNoColor {""};
     if (const auto it = sRegistry.find(aValue.mValue); it != sRegistry.end())
         return it->second.mColor.c_str();
-    return sNoColor;
+    return "";
 }
 
 LogLevel LogLevel::TRACE{0, "[TRACE]"};

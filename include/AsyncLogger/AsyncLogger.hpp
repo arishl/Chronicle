@@ -1,9 +1,4 @@
-//
-// Created by Aris Lemmenes on 11/12/25.
-//
-
-#ifndef LFRBLOGGING_ASYNCLOGGER_H
-#define LFRBLOGGING_ASYNCLOGGER_H
+#pragma once
 
 #include <atomic>
 #include <cstdint>
@@ -13,7 +8,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#include "../RingBuffer/RingBuffer.hpp"
+#include "RingBuffer/RingBuffer.hpp"
 #include "LogLevel.hpp"
 #include "LogMessage.hpp"
 
@@ -28,7 +23,6 @@ public:
     using ThreadID = uint32_t;
     using FileName = std::string;
 
-    // Move-only. Use each handle from just one producer at a time.
     class Producer {
     public:
         Producer(const Producer&) = delete;
@@ -47,12 +41,9 @@ public:
 
     explicit AsyncLogger(const FileName& aFilename);
     ~AsyncLogger();
-    // Registration allocates a private scratch message. Register before the hot path.
     [[nodiscard]] Producer register_producer();
-    // Compatibility API: first use per thread allocates a scratch message.
     bool log(const LogMessage& aLogMessage);
     bool log(LogLevel aLevel, const char* aMessage, ThreadID aThreadID);
-    // Producers must be quiescent before stop(). Drains accepted messages.
     void stop();
 
 private:
@@ -62,14 +53,13 @@ private:
     std::thread mWorker;
 
     struct Line {
-        using Length = uint32_t;
-        Length mLen;
+        uint32_t mLen;
         char mData[512];
     };
 
     struct CachedTime {
         uint64_t second = 0;
-        char formatted[32] = {0};
+        char formatted[32]{};
     };
 
     static size_t format_timestamp(char* aOut, uint64_t aTimestampMS);
@@ -84,5 +74,3 @@ inline size_t write_int(char* aOut, uint32_t aValue, const int aWidth) {
     }
     return aWidth;
 }
-
-#endif //LFRBLOGGING_ASYNCLOGGER_H

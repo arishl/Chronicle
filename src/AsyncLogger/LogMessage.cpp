@@ -1,12 +1,10 @@
-//
-// Created by Aris Lemmenes on 11/15/25.
-//
-#include "../../include/AsyncLogger/LogMessage.hpp"
+#include "AsyncLogger/LogMessage.hpp"
 #include <chrono>
+#include <cstring>
 
 LogMessage::LogMessage(const LogLevel aLevel, const char* aMessage,
                        const ThreadID aThreadID) :
-    mThreadID{aThreadID}, mLevel{aLevel}, mMessage{} {
+    mThreadID{aThreadID}, mLevel{aLevel} {
     std::strncpy(mMessage, aMessage, sizeof(mMessage) - 1);
     mMessage[sizeof(mMessage) - 1] = '\0';
     mTimestamp =

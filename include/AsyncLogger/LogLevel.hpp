@@ -1,11 +1,7 @@
-//
-// Created by Aris Lemmenes on 11/14/25.
-//
+#pragma once
 
-#ifndef LFRBLOGGING_LOGLEVEL_H
-#define LFRBLOGGING_LOGLEVEL_H
-
-#include <unordered_map>
+#include <cstdint>
+#include <string>
 
 class LogLevel {
 public:
@@ -27,6 +23,3 @@ public:
 private:
     LevelType mValue;
 };
-
-
-#endif //LFRBLOGGING_LOGLEVEL_H

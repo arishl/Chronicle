@@ -1,10 +1,6 @@
-//
-// Created by Aris Lemmenes on 11/14/25.
-//
+#pragma once
 
-#ifndef LFRBLOGGING_LOGMESSAGE_H
-#define LFRBLOGGING_LOGMESSAGE_H
-
+#include <cstdint>
 #include "LogLevel.hpp"
 
 struct alignas(64) LogMessage {
@@ -17,5 +13,3 @@ struct alignas(64) LogMessage {
     ThreadID mThreadID;
     LogLevel mLevel;
 };
-
-#endif //LFRBLOGGING_LOGMESSAGE_H
