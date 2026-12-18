@@ -1,41 +1,51 @@
 # Chronicle
 
-Chronicle is a C++23 asynchronous logger with one shared, bounded, lock-free
-multiple-producer, single-consumer (MPSC) ring. One worker drains accepted
-messages in publication order and batches writes to disk.
+Chronicle is a C++23 library for log messages.
+One background thread writes messages to a file.
 
-## Usage
+## Build
+
+Use GNU Make and a C++23 compiler.
+The system must support POSIX and lock-free 16-byte atomic operations.
+
+```sh
+make -j2
+```
+
+Output files:
+- `build/make/libchronicle.a`: library
+- `build/make/ChronicleDemo`: performance benchmark
+
+Use `make library` to build only the library.
+Use `make clean` to remove build output from Make.
+
+## Use
 
 ```cpp
 #include "AsyncLogger/AsyncLogger.hpp"
 
 AsyncLogger logger("application.log");
 auto producer = logger.register_producer();
-LogMessage message(LogLevel::INFO, "Hello, Chronicle!", 1);
-if (!producer.log(message)) {
-    // Count a drop, retry later, or use another sink.
+
+if (!producer.log(LogLevel::INFO, "Ready", 1)) {
+    // The message was not accepted.
 }
+
 logger.stop();
 ```
 
-Register one handle per producer before the hot path. Finish all producer
-calls before stopping or destroying the logger. Stop drains the ring and
-joins the worker. Handles reject further messages after shutdown. Direct
-logger.log calls allocate scratch storage on first use per thread.
-
-All producers share **1,024 slots total**. A burst from one producer can
-fill the ring. Enqueue returns false on a full ring. FIFO follows the
-successful atomic publications, which can differ from timestamp order.
-Configure custom log levels before concurrent use.
-
-## Build and test
+Link your application:
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+c++ -std=c++23 -pthread -Iinclude application.cpp build/make/libchronicle.a -o application
 ```
 
-Tests pause producers before and after publication, exercise producer and
-consumer helping, check repeated wraparound at capacity one, verify payloads
-and FIFO per writer under contention, and check the drained log on disk.
+## Limits
+
+- Use each producer handle from one thread at a time.
+- Complete all producer calls before you stop or destroy the logger.
+- Set custom log levels before concurrent use.
+- All producers share 1,024 message slots.
+- `log()` returns `false` if the queue is full or the logger has stopped.
+- Message text is limited to 255 characters.
+- A successful `log()` call does not confirm a successful file write.

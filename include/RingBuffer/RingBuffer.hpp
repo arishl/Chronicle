@@ -8,8 +8,8 @@
 #include <type_traits>
 #include <utility>
 
-// Multiple producers, one consumer. AfterPublish is a test hook.
-template<class T, void (*AfterPublish)() noexcept = nullptr>
+// Multiple producers, one consumer.
+template<class T>
 class RingBuffer {
     using Ticket = std::uint64_t;
     static constexpr Ticket empty(Ticket t) { return 2 * t; }
@@ -85,7 +85,6 @@ public:
                 continue;
             }
             scratch.value.reset(current.payload());
-            if constexpr (AfterPublish != nullptr) AfterPublish();
             advanceTail(tail);
             return true;
         }
